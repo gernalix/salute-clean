@@ -57,7 +57,8 @@ jobs:
         run: |
           umask 077
           area=$(mktemp -d)
-          export HOME="$area" XDG_DATA_HOME="$area/data"
+          mkdir -m 700 "$area/home"
+          export HOME="$area/home" XDG_DATA_HOME="$area/data"
           python3 -B tools/rebuild_salute_db.py --empty --output "$area/empty.db"
           python3 -B tools/rebuild_salute_db.py --output "$area/demo.db"
           python3 -IB .github/ci/schema.py "$area"
