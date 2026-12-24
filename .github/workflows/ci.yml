@@ -1,0 +1,64 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  tests:
+    name: Synthetic tests on Python ${{ matrix.version }}
+    if: ${{ github.event.repository.visibility == 'public' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    strategy:
+      fail-fast: false
+      matrix:
+        version: ['3.11', '3.12', '3.14']
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          ref: ${{ github.sha }}
+      - name: Confirm checked-out revision
+        run: test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: '${{ matrix.version }}'
+          check-latest: false
+      - name: Run offline tests with an empty home
+        run: |
+          umask 077
+          area="$(mktemp -d)"
+          HOME="$area" XDG_DATA_HOME="$area/data" python3 -B -m unittest discover -s tests -v
+
+  schema:
+    name: Verify schema, demo and backup readback
+    if: ${{ github.event.repository.visibility == 'public' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          ref: ${{ github.sha }}
+      - name: Confirm checked-out revision
+        run: test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+      - name: Build new archives outside the checkout
+        run: |
+          umask 077
+          area=$(mktemp -d)
+          export HOME="$area" XDG_DATA_HOME="$area/data"
+          python3 -B tools/rebuild_salute_db.py --empty --output "$area/empty.db"
+          python3 -B tools/rebuild_salute_db.py --output "$area/demo.db"
+          python3 -IB .github/ci/schema.py "$area"
+          python3 -B tools/health_pipeline.py convert --help >/dev/null
